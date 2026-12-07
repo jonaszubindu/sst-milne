@@ -81,6 +81,17 @@ an outflow or edge inflow is visible at SST but lost at HMI.
    `find -L <day> -name '*6302*_im.fits'`: the folders also hold other
    `*6302*.fits` files that are not image cubes.
 
+7. 2026-12-07: the 2025-06-17 cubes were re-reduced with Stokes (both
+   `_stokes_corrected_im` and `_stokes_corrected_cmapcorr_im` exports in
+   the group's reduced-data folder on the cluster, `.../20250617/crisp/`); the owner chose the
+   `cmapcorr` versions (the plain 8542 07:35 export has its padding filled
+   with a constant instead of NaN). Never list both versions: same cube tag.
+   From now on the two reddest 6302 tunings (telluric O2 at 6302.76 A) are
+   left out (`--drop-red 2`, default), so 06-17 goes to `me_out_17c` and
+   06-25 needs a rerun for consistency (the `me_out_25` run used all 12
+   tunings). Still broken in 06-25: `10:54:22` (Stokes I only, both lines),
+   8542 `09:59:27` (file truncated to its header).
+
 ## Problems already solved (do not re-debug)
 
 - **pyMilne on Apple silicon** (`pymilne_build/setup_macos_arm64.py`):

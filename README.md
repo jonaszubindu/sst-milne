@@ -157,6 +157,12 @@ python me_invert.py nb_6302_2022-05-16T08:28:21_..._im.fits --out me_AR13010
 python me_quicklook.py me_AR13010 --movie            # + --scan N, --all-overviews
 ```
 
+The two reddest tunings are left out by default (`--drop-red 2`): the
+Fe I 6302 red wing is blended by the telluric O₂ line at 6302.76 Å (2025
+data: 6302.643 and 6302.683 Å). `--drop-red 0` keeps all tunings. A scan file
+written with another setting is redone on resume (header `DROPRED`,
+`DROPWAV`), so an output folder never mixes the two.
+
 Useful options of `me_invert.py`: `--scans 0-99`, `--crop x0 x1 y0 y1`,
 `--bin 2`, `--nthreads 8`, `--no-profile` (skip the CRISP transmission
 profile: faster, less exact), `--overwrite`. Existing scans are skipped,
@@ -177,7 +183,7 @@ Output `me_scanNNNN.fits`: 15 planes — B [G], inc, azi [rad], vlos
 intensity), B_los, B_trans [G], inc, azi [deg] (plane names in `PAR00`…).
 Header: `DATE-OBS`, `SCAN`, `MU`, `XCEN`/`YCEN`, `PIXSCALE`, `BIN`, `CROP`,
 `ICQS` (quiet-Sun normalisation), `WINGWAV` (far-wing tuning used),
-`NTUNE` (tunings used), `NVALID` (pixels with data), `SIGI/Q/U/V`,
+`NTUNE` (tunings used), `DROPRED`/`DROPWAV` (telluric tunings left out), `NVALID` (pixels with data), `SIGI/Q/U/V`,
 `PROFILE`, `NITER`, `PASSES`, `NREPAIR` (outliers re-inverted), `VQS`
 (quiet-Sun median vlos, not subtracted).
 

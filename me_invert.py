@@ -243,6 +243,9 @@ def main():
                     help="Stokes I noise (model error dominates; QUV are measured)")
     ap.add_argument("--rows", type=int, default=0,
                     help="row block size (0: ~150k pixels per block)")
+    ap.add_argument("--drop-red", type=int, default=2,
+                    help="leave out the N reddest tunings (Fe I 6302 red wing, blended by "
+                         "the telluric O2 line at 6302.76 A); 0 keeps all")
     ap.add_argument("--overwrite", action="store_true")
     args = ap.parse_args()
 
@@ -289,7 +292,13 @@ def invert_cube(path, out, args, ME):
     wav = cube.wavelengths_A(scans[0])
     segs = line_segments(wav)
     dist_line = np.min([np.abs(wav - LINES[l]) for l, _ in segs], axis=0)
-    cont = int(np.argmax(dist_line))
+    # the reddest tunings (Fe I 6302 red wing) are blended by the telluric O2
+    # line at 6302.76 A: left out like tunings without data
+    drop = np.zeros(wav.size, bool)
+    if args.drop_red > 0:
+        drop[np.argsort(wav)[-args.drop_red:]] = True
+    dropwav = " ".join(f"{w:.3f}" for w in np.sort(wav[drop]))
+    cont = int(np.argmax(np.where(drop, -1, dist_line)))
     regions, pos, lines, nfine = build_regions(wav, args.dw, not args.no_profile)
     me = ME.MilneEddington(regions, lines, nthreads=args.nthreads,
                            precision="float32")
@@ -298,7 +307,8 @@ def invert_cube(path, out, args, ME):
           f"({wav.min():.3f}-{wav.max():.3f} A), FOV {cube.nx}x{cube.ny} px at "
           f"{scale:.4f}\"/px; lines {lines}; far-wing point {wav[cont]:.3f} A; "
           f"fine grid {nfine} points; CRISP profile "
-          f"{'off' if args.no_profile else 'on'}", flush=True)
+          f"{'off' if args.no_profile else 'on'}; left out (telluric): "
+          f"{dropwav or 'none'}", flush=True)
 
     prev = None
     # scans skipped for missing data, with the reason -- tools/me_status.py
@@ -308,12 +318,18 @@ def invert_cube(path, out, args, ME):
     for k in scans:
         fout = out / f"me_scan{k:04d}.fits"
         if fout.exists() and not args.overwrite:
-            src = fits.getheader(fout).get("CUBE", "")
+            hd = fits.getheader(fout)
+            src = hd.get("CUBE", "")
             if src and src != os.path.basename(cube.path):
                 # written by another cube that shared this folder (split
                 # observations before cube_tag told the parts apart): redo
                 print(f"scan {k}: {fout.name} belongs to {src} -- redone for "
                       "this cube", flush=True)
+            elif int(hd.get("DROPRED", 0)) != args.drop_red:
+                # written with other telluric tunings left out: redo, so a
+                # folder never mixes the two
+                print(f"scan {k}: {fout.name} was inverted with --drop-red "
+                      f"{hd.get('DROPRED', 0)} -- redone with {args.drop_red}", flush=True)
             else:
                 # resume: the next scan starts from this scan's saved result
                 prev = np.ascontiguousarray(
@@ -330,9 +346,10 @@ def invert_cube(path, out, args, ME):
         good = tuning_good(d)
         frac = good.mean(axis=(0, 1))
         use = frac >= 0.5 * frac.max() if frac.max() > 0 else np.zeros(len(frac), bool)
-        if (~use).any() and use.any():
-            print(f"scan {k}: tunings {', '.join(f'{w:.3f}' for w in wav[~use])} A have "
-                  "no data in most of the field -- left out", flush=True)
+        if (~use & ~drop).any() and use.any():
+            print(f"scan {k}: tunings {', '.join(f'{w:.3f}' for w in wav[~use & ~drop])} A "
+                  "have no data in most of the field -- left out", flush=True)
+        use &= ~drop
         valid = good[..., use].all(axis=-1) if use.any() else np.zeros((ny, nx), bool)
         if valid.sum() < 1000:
             with np.errstate(invalid="ignore"):
@@ -408,7 +425,9 @@ def invert_cube(path, out, args, ME):
         h["ICQS"] = (fin(icq), "quiet-Sun far-wing I [cube units]")
         h["NVALID"] = (int(valid.sum()), "pixels with data; rest NaN")
         h["WINGWAV"] = (float(wav[cont]), "far-wing wavelength [A]")
-        h["NTUNE"] = (int(use.sum()), "tunings used (rest: no data, left out)")
+        h["NTUNE"] = (int(use.sum()), "tunings used (rest: no data or telluric)")
+        h["DROPRED"] = (args.drop_red, "reddest tunings left out (telluric O2)")
+        h["DROPWAV"] = (dropwav or "none", "tunings left out [A]")
         h["SIGI"], h["SIGQ"], h["SIGU"], h["SIGV"] = args.sigma_i, *map(fin, noise)
         h["PROFILE"] = "none" if args.no_profile else "crisp dual_fpi erh=-0.001"
         h["NITER"] = args.niter
