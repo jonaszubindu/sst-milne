@@ -140,7 +140,8 @@ python tools/check_cubes.py /path/to/SST_data/ --plot validity --csv validity
 
 Per cube it reports maps that are entirely NaN or zero (per Stokes,
 tuning and scan), Q/U/V zero-filled where I has data (the inversions would
-silently fit Q = 0 there), infinite values, partial maps, scans the
+silently fit Q = 0 there), padding filled with a constant profile
+(I > 0, Q/U/V identical between pixels), infinite values, partial maps, scans the
 inversions would skip and tunings they would leave out, intensity jumps
 between scans, noisy scans, and time/wavelength inconsistencies; ERROR /
 WARN / INFO lines, a summary table and exit code 1 on any ERROR.

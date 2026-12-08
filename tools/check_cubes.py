@@ -20,6 +20,8 @@ everything) and reports, per cube:
   WARN   PARTIAL     map with data in < 90 % of the scan's field (I footprint)
   WARN   NEG_I       I <= 0 (not padding) in > 1 % of the field
   WARN   CONST       map constant over its data
+  WARN   FILL        > 1 % of the field constant-filled padding: I > 0 but
+                     Q, U, V identical to a neighbour at every tuning
   WARN   I_LEVEL     median I of a scan/tuning > 20 % off that tuning's
                      median over the scans (scaling, clouds, bad scan)
   WARN   NOISE       Q/U/V noise (far-wing tuning) > 3x the cube's median
@@ -50,6 +52,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from sstred import SSTRedCube  # noqa: E402
 
+FILL_RTOL = 1e-6                 # Q/U/V identical to a neighbour: fill, not data
 LINES = {"Fe I 6301": 6301.4995, "Fe I 6302": 6302.4931, "Ca II 8542": 8542.091}
 STOKES = "IQUV"
 
@@ -93,7 +96,8 @@ def check_scan(data, k, st, nw):
          ("nvalid", "nnan", "nzero", "ninf", "nneg", "fp_frac", "fp_zero", "med", "mad")}
     r["const"] = np.zeros(shp, bool)
     good = None                     # (nw, ny', nx'): all Stokes usable, as tuning_good
-    I_ok = []
+    I_ok, I_map = [], []
+    fx = fy = None                  # Q, U, V equal to the right / lower neighbour
     for s in range(4):
         for w in range(nw):
             a = np.asarray(data[k, s, w, ::st, ::st], dtype=np.float32)
@@ -105,6 +109,10 @@ def check_scan(data, k, st, nw):
                 ok = fin & (a > 0)
                 r["nneg"][s, w] = (fin & (a < 0)).sum()
                 I_ok.append(ok)
+                I_map.append(np.abs(np.nan_to_num(a)))
+                if fx is None:
+                    fx = np.ones((a.shape[0], a.shape[1] - 1), bool)
+                    fy = np.ones((a.shape[0] - 1, a.shape[1]), bool)
                 if w == nw - 1:     # field: I has data at most tunings
                     cnt = np.sum(I_ok, axis=0)
                     fp = cnt >= max(1, nw // 2)
@@ -113,6 +121,9 @@ def check_scan(data, k, st, nw):
             else:
                 ok = fin & (a != 0)
                 good[w] &= fin
+                with np.errstate(invalid="ignore"):
+                    fx &= np.abs(a[:, 1:] - a[:, :-1]) <= FILL_RTOL * I_map[w][:, 1:]
+                    fy &= np.abs(a[1:] - a[:-1]) <= FILL_RTOL * I_map[w][1:]
             r["nvalid"][s, w] = ok.sum()
             if s > 0:
                 r["fp_frac"][s, w] = (ok & fp).sum() / nfp if good is not None else 0
@@ -126,6 +137,17 @@ def check_scan(data, k, st, nw):
     for w in range(nw):
         r["fp_frac"][0, w] = (I_ok[w] & fp).sum() / nfp
     r["nfp"] = int(fp.sum())
+    # constant-filled padding: I > 0 but Q, U, V identical to a neighbour at
+    # every tuning (real data differ by the noise, ~1e-3 I)
+    allok = np.all(I_ok, axis=0)
+    fx &= allok[:, 1:] & allok[:, :-1]
+    fy &= allok[1:] & allok[:-1]
+    fill = np.zeros_like(allok)
+    fill[:, 1:] |= fx
+    fill[:, :-1] |= fx
+    fill[1:] |= fy
+    fill[:-1] |= fy
+    r["fill"] = float((fill & fp).sum() / nfp)
     # what the inversions do: tunings with < 50 % of the best data fraction
     # are left out, pixels need all Stokes at all remaining tunings
     frac = good.mean(axis=(1, 2))
@@ -223,6 +245,13 @@ def check_cube(path, args):
     neg[:, 0] = R["nneg"][:, 0] > 0.01 * np.maximum(R["nfp"][:, None], 1)
     report("WARN", "NEG_I", neg, "I < 0 in > 1 % of the field")
     report("WARN", "CONST", R["const"], "constant")
+    fillk = np.flatnonzero(R["fill"] > 0.01)
+    if fillk.size:
+        add("WARN", "FILL", f"{R['fill'][fillk].max() * 100:.0f} % of the field is "
+            "constant-filled padding (I > 0, Q/U/V identical to a neighbour at every "
+            f"tuning) in scans {ranges(fillk)} ({fillk.size}/{ns}); wfa_invert.py masks "
+            "it, me_invert.py inverts it as data and its quiet-Sun normalisation "
+            "can be biased")
 
     medI = R["med"][:, 0]                                       # (ns, nw)
     ref = np.median(np.where(medI > 0, medI, np.nan), axis=0)
