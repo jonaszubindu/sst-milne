@@ -236,6 +236,10 @@ def main():
     ap.add_argument("--nrandom", type=int, default=2,
                     help="randomisations for scans initialised from the previous one")
     ap.add_argument("--niter", type=int, default=25)
+    ap.add_argument("--weak-snr", type=float, default=5.0,
+                    help="pixels whose largest |Q|,|U|,|V| is below this many sigma "
+                         "restart B, inclination, azimuth from the generic model "
+                         "every scan instead of the previous scan (0: off)")
     ap.add_argument("--dw", type=float, default=0.01, help="fine grid step [A]")
     ap.add_argument("--no-profile", action="store_true",
                     help="skip the CRISP transmission profile (much faster, less exact)")
@@ -373,6 +377,13 @@ def invert_cube(path, out, args, ME):
         noise = [1.4826 * float(np.median(np.abs(d[:, :, s, cont][qs]
                                                   - np.median(d[:, :, s, cont][qs]))))
                  for s in (1, 2, 3)]
+        # pixels without measurable polarisation: largest |Q|, |U|, |V| at
+        # the used tunings below --weak-snr x noise
+        snr = np.zeros((ny, nx), np.float32)
+        for s in (1, 2, 3):
+            snr = np.maximum(snr, np.abs(d[:, :, s, use]).max(axis=-1)
+                             / max(noise[s - 1], 1e-4))
+        weak = valid & (snr < args.weak_snr)
         # padding gets a quiet-Sun profile, so the fits there stay tame;
         # its results are written as NaN
         d[~valid] = d[qs].mean(axis=0)
@@ -394,7 +405,15 @@ def invert_cube(path, out, args, ME):
                 m, chi2 = invert_blocks(me, smooth_model(m), obs, sig, mu,
                                         args.nrandom_first, args.niter, rows)
         else:
-            m, chi2 = invert_blocks(me, smooth_model(prev), obs, sig, mu,
+            init = smooth_model(prev)
+            if args.weak_snr > 0:
+                # no measurable polarisation: B, inclination and azimuth are
+                # unconstrained there and, carried from scan to scan, drift
+                # (2025-06-25 06:55, 135 scans: weak-field inclination ->
+                # 180 deg, B_trans 128 -> 0 G); restart them from the generic
+                # model every scan, keep the rest (velocities, widths, ...)
+                init[weak, :3] = M0[:3]
+            m, chi2 = invert_blocks(me, init, obs, sig, mu,
                                     args.nrandom, args.niter, rows)
         nfix = 0
         if not args.single_pass:
@@ -433,13 +452,15 @@ def invert_cube(path, out, args, ME):
         h["NITER"] = args.niter
         h["PASSES"] = ("single" if args.single_pass else "two-pass first scan + repair")
         h["NREPAIR"] = (nfix, "outlier pixels re-inverted")
+        h["WEAKSNR"] = (args.weak_snr, "weak pol.: B,inc,azi from generic model")
+        h["NWEAK"] = (int(weak.sum()), "pixels below WEAKSNR")
         h["VQS"] = (fin(np.median(m[..., 3][qs])),
                     "QS median vlos [km/s], not subtracted")
         fits.PrimaryHDU(stack, h).writeto(fout, overwrite=True)
         print(f"scan {k} ({cube.time(k):%H:%M:%S}, mu {mu:.2f}): {ny}x{nx} px "
               f"in {time.time() - t0:.0f} s ({(~valid).mean() * 100:.0f} % padding), "
               f"<chi2> {np.median(chi2[valid]):.2f}, "
-              f"{nfix} px re-inverted, "
+              f"{nfix} px re-inverted, {weak.sum() / valid.sum() * 100:.0f} % weak-pol.,"
               f"noise QUV {noise[0]:.1e} {noise[1]:.1e} {noise[2]:.1e} -> {fout.name}",
               flush=True)
     cube.close()

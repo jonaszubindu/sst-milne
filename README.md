@@ -169,14 +169,23 @@ Useful options of `me_invert.py`: `--scans 0-99`, `--crop x0 x1 y0 y1`,
 profile: faster, less exact), `--overwrite`. Existing scans are skipped,
 so an interrupted run resumes.
 
+`--weak-snr 5` (default): pixels whose largest |Q|, |U|, |V| is below 5σ
+start B, inclination and azimuth from the generic model every scan instead
+of from the previous scan (`--weak-snr 0`: off). Without it the weak-field
+solution drifted over long series: in 2025-06-25 06:55 (135 scans) the
+share of weak-field pixels with inclination > 150° grew from 1 % to 51 %
+and their median B_trans fell from 128 G to 0 G; with it they stay at
+1 % and ~97 G, chi2 unchanged. Header `WEAKSNR`, `NWEAK`.
+
 What it does per scan: read (memory-mapped) → leave out tunings without
 data in most of the field, mark padding pixels (NaN/zero) invalid →
 normalise to the quiet-Sun intensity at the far-wing point (farthest
 tuning with data) → noise in Q, U, V measured in the quiet Sun → observed
 points on a regular 10 mÅ grid convolved with the CRISP dual-FPI profile
 (as in pyMilne's `example_CRISP`) → inversion in row blocks (first scan:
-two passes, 4 randomisations; later scans start from the previous scan;
-padding pixels get a quiet-Sun profile) → re-inversion of outlier pixels
+two passes, 4 randomisations; later scans start from the previous scan,
+except B, inclination and azimuth of weak-polarisation pixels, see
+`--weak-snr`; padding pixels get a quiet-Sun profile) → re-inversion of outlier pixels
 → padding written as NaN.
 
 Output `me_scanNNNN.fits`: 15 planes — B [G], inc, azi [rad], vlos
@@ -185,7 +194,8 @@ intensity), B_los, B_trans [G], inc, azi [deg] (plane names in `PAR00`…).
 Header: `DATE-OBS`, `SCAN`, `MU`, `XCEN`/`YCEN`, `PIXSCALE`, `BIN`, `CROP`,
 `ICQS` (quiet-Sun normalisation), `WINGWAV` (far-wing tuning used),
 `NTUNE` (tunings used), `DROPRED`/`DROPWAV` (telluric tunings left out), `NVALID` (pixels with data), `SIGI/Q/U/V`,
-`PROFILE`, `NITER`, `PASSES`, `NREPAIR` (outliers re-inverted), `VQS`
+`PROFILE`, `NITER`, `PASSES`, `NREPAIR` (outliers re-inverted),
+`WEAKSNR`/`NWEAK` (weak-polarisation threshold and pixel count), `VQS`
 (quiet-Sun median vlos, not subtracted).
 
 Speed (M-series, 8 threads, CRISP profile on): ~3400 px/s for scans

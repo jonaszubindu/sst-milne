@@ -92,6 +92,15 @@ an outflow or edge inflow is visible at SST but lost at HMI.
    tunings). Still broken in 06-25: `10:54:22` (Stokes I only, both lines),
    8542 `09:59:27` (file truncated to its header).
 
+8. 2026-12-10: the reruns (`me_out_17c`, `me_out_25d`) showed a drift of
+   the weak-field solution over long series, because every scan starts
+   from the smoothed previous result: weak pixels (|B_los| < 50 G) with
+   inclination > 150° grew from 1 % (scan 0) to 51 % (scan 134) in 06-25
+   06:55 part 1, median B_trans 128 → 0 G; 18 % in 06-17 07:35, 8 % in
+   16:00; B_los unaffected. Fixed with `--weak-snr` (see below); test job
+   383112 (scans 0-67 of 06-25 part 1, `me_test_weak`) stays at 1 % and
+   ~97 G with chi2 unchanged. Both days are rerun into new folders.
+
 ## Problems already solved (do not re-debug)
 
 - **pyMilne on Apple silicon** (`pymilne_build/setup_macos_arm64.py`):
@@ -119,6 +128,10 @@ an outflow or edge inflow is visible at SST but lost at HMI.
 - **Scans without Q/U/V** (Stokes-I-only reductions): skipped with the
   reason "no Q/U/V (Stokes I only)", recorded in `skipped_scans.json`;
   `me_status.py` counts them as done-but-skipped, not as missing.
+- **Weak-field drift over long series**: pixels whose largest |Q|,|U|,|V|
+  is below `--weak-snr` σ (default 5, ~70 % of the field) start B,
+  inclination and azimuth from the generic model `M0` every scan instead
+  of the previous scan; the other parameters still carry over.
 - **FITS headers reject NaN** → `fin()` writes 'NaN' strings.
 - **Background runs**: `nohup sh -c "python ..."` picked a Python without
   the packages; use the full interpreter path or `python -u` directly;
