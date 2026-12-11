@@ -202,6 +202,30 @@ Speed (M-series, 8 threads, CRISP profile on): ~3400 px/s for scans
 started from the previous one, i.e. ~5 min per scan for a 1000×1000 FOV;
 the first scan takes ~4x longer.
 
+## HMI disambiguation
+
+The 180° azimuth ambiguity of the ME results is resolved against the HMI
+SHARP vector field, with each scan aligned to HMI on the way:
+
+```bash
+python tools/get_hmi.py --harp 13354 --out hmi --times 2025-06-17T07:35 ...   # JSOC, no export/e-mail
+python tools/prep_hmi.py --hmi hmi --out hmi_prep --track "2025-06-17T07:35,-220,338" ...  # needs sunpy
+python tools/disambiguate_hmi.py --hmi-prep hmi_prep --out dis /path/to/me_out/<cube tag>
+```
+
+`prep_hmi.py` puts each 12-min HMI record (continuum, magnetogram, CEA
+B_r/B_t/B_p) on a north-up helioprojective grid, so `disambiguate_hmi.py`
+needs only numpy, scipy and astropy (plus `auto_align.py` from
+SST_HMI_alignment_tool) and runs on the cluster as a job array
+(`slurm/disambiguate_hmi.sbatch`). Per scan it locates the far-wing
+intensity on the HMI continuum (|B_los| on the magnetogram when seeing is
+poor), takes the azimuth closer to HMI's where HMI's transverse field is
+≥ 150 G and the potential-field choice refined by smoothing elsewhere, and
+writes the local B_z, B_w, B_n on the me_scan pixel grid with the aligned
+WCS and checks (correlation with the HMI magnetogram) in the header.
+`tools/disambiguate_me.py` is the same without HMI (potential field,
+smoothing, radial).
+
 ## Caveats
 
 - v_los has no absolute zero point; plots show it relative to the
@@ -235,3 +259,10 @@ the first scan takes ~4x longer.
 | `tools/me_status.py` | which cubes are inverted and have quicklooks |
 | `tools/pull_quicklooks.sh` | quicklooks of all cubes into one local folder, renamed by cube |
 | `tools/check_cubes.py` | data validity check of 6302 / 8542 cubes (NaN/zero maps, skipped scans, ...) |
+| `tools/get_hmi.py` | HMI SHARP vector field and continuum for given times, direct from JSOC |
+| `tools/prep_hmi.py` | HMI records on a north-up helioprojective grid (sunpy) for the cluster job |
+| `tools/disambiguate_hmi.py` | alignment to HMI and HMI-based azimuth disambiguation, every scan |
+| `slurm/disambiguate_hmi.sbatch` | job array for `disambiguate_hmi.py` |
+| `tools/disambiguate_me.py` | disambiguation without HMI (potential field, smoothing, radial), key frames |
+| `tools/penumbra_sectors.py` | sector and radial profiles around the spot for every scan |
+| `tools/plot_penumbra_sectors.py` | time-sector maps from `penumbra_sectors.py` output |
